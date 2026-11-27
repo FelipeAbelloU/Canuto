@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 class QAPair:
     question: str
     answer: str
-    familia: str = "A"   # A (con cita), B/E (abierta) o "negativo"; lo usan evaluate.py y revisar_dataset.py
+    familia: str = "A"   # A (con cita), B/E (abierta), P (premisa falsa), "amable" o "negativo"
 
 
 def to_alpaca(pair: QAPair) -> dict:

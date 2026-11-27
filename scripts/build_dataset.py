@@ -1,5 +1,5 @@
 """Arma data/dataset/dataset_alpaca.json desde los .md de data/extracted/:
-pares con cita (A), preguntas abiertas (B y E) y negativos.
+pares con cita (A), preguntas abiertas (B y E), premisas falsas (P), amables y negativos.
 
 Uso:
     python scripts/build_dataset.py
@@ -207,6 +207,13 @@ def main():
               f"{len(abiertas) - len(sin_articulo) - len(por_ocr)} ({len(por_ocr)} quitadas por el OCR)")
         for p in sin_articulo:
             print(f"  OJO: no se encontro el articulo de: {p['pregunta']}")
+
+    # P (premisa falsa) y amables traen su respuesta escrita a mano.
+    for archivo, familia in [("premisa_falsa.json", "P"), ("preguntas_amables.json", "amable")]:
+        with open(root / "data/dataset" / archivo, encoding="utf-8") as f:
+            escritas = json.load(f)
+        all_pairs.extend(QAPair(p["pregunta"], p["respuesta"], familia) for p in escritas)
+        print(f"Preguntas escritas a mano (familia {familia}): {len(escritas)}")
 
     with open(root / "data/dataset/preguntas_generales.json", encoding="utf-8") as f:
         generales = json.load(f)
