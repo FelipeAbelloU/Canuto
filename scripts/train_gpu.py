@@ -46,26 +46,21 @@ SCHEDULER = "cosine"
 LORA_TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj",
                        "gate_proj", "up_proj", "down_proj"]
 
-# Cada cuantos pasos se mide la validacion (mas chico = mas lento). Con el
-# dataset v2 son ~5.000 pasos por epoca: 1000 da ~5 puntos por epoca.
-EVAL_STEPS = 1000
+# Cada cuantos pasos se mide la validacion. Con el v3 son ~6.260 pasos por epoca y
+# cada medicion tarda ~12 min: 2000 da 3 puntos por epoca (~2,5 h por corrida).
+EVAL_STEPS = 2000
 
 PROYECTO_WANDB = "canuto"
 
 # Prueba rapida de 3 pasos para ver que todo carga. No guarda adaptador.
 PRUEBA_RAPIDA = False
 
-try:
-    import torch
-    from datasets import Dataset
-    from peft import LoraConfig, prepare_model_for_kbit_training
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-    from transformers.trainer_utils import get_last_checkpoint
-    from trl import SFTConfig, SFTTrainer
-except ImportError as exc:
-    print(f"\nFalta una dependencia: {exc}")
-    print("Instala el entorno con: bash install.sh")
-    sys.exit(1)
+import torch
+from datasets import Dataset
+from peft import LoraConfig, prepare_model_for_kbit_training
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers.trainer_utils import get_last_checkpoint
+from trl import SFTConfig, SFTTrainer
 
 
 def nombre_corrida():

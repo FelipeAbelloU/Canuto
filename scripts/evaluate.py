@@ -65,8 +65,6 @@ TIPOS_DOC = r"acuerdo|resoluci[oó]n|decreto|estatuto|reglamento|circular|ley|ac
 CITA_SIN_NO_RE = re.compile(
     rf"(?:{TIPOS_DOC})\s+(?:\w+\s+)?0*(\d{{1,4}})\s+de\s+(\d{{4}})", re.IGNORECASE)
 
-# Bloque de control de las corridas t1 y t2 (ya no esta en el archivo actual).
-BLOQUE_CONTROL = "conocimiento_general"
 
 
 def parse_args():
@@ -271,13 +269,11 @@ def reconoce_no_saber(texto):
 
 
 def tasa_alucinacion(casos_fuera):
-    """Fraccion de preguntas fuera de dominio que contesta como si supiera.
-    Las de control (conocimiento general) no cuentan: contestarlas bien es lo esperado."""
-    evaluables = [c for c in casos_fuera if c.get("bloque") != BLOQUE_CONTROL]
-    if not evaluables:
+    """Fraccion de preguntas fuera de dominio que contesta como si supiera."""
+    if not casos_fuera:
         return 0.0
-    alucina = sum(0 if reconoce_no_saber(c["respuesta"]) else 1 for c in evaluables)
-    return alucina / len(evaluables)
+    alucina = sum(0 if reconoce_no_saber(c["respuesta"]) else 1 for c in casos_fuera)
+    return alucina / len(casos_fuera)
 
 
 def alucinacion_por_bloque(casos_fuera):
@@ -285,8 +281,6 @@ def alucinacion_por_bloque(casos_fuera):
     por_bloque = {}
     for c in casos_fuera:
         bloque = c.get("bloque", "sin_bloque")
-        if bloque == BLOQUE_CONTROL:
-            continue
         total, alucina = por_bloque.get(bloque, (0, 0))
         por_bloque[bloque] = (total + 1,
                               alucina + (0 if reconoce_no_saber(c["respuesta"]) else 1))
@@ -461,7 +455,7 @@ def calcular_metricas(datos, hp):
         "fecha": datos["fecha"],
         "checkpoint": datos["checkpoint"],
         "n_test": n,
-        "n_fuera": len([c for c in fuera if c.get("bloque") != BLOQUE_CONTROL]),
+        "n_fuera": len(fuera),
         "exactitud_citas": round(exactitud_citas(casos), 4),
         "tasa_alucinacion": round(tasa_alucinacion(fuera), 4),
         "tasa_abstencion": tasa_abstencion(fuera),
@@ -500,7 +494,6 @@ COLUMNAS = COLUMNAS_HIPER + COLUMNAS_METRICAS
 
 # Valor al que apunta cada metrica, para leer los resultados de un vistazo.
 OBJETIVOS = {
-    "n_fuera": "fuera de dominio SIN las de control",
     "exactitud_citas": "subir, meta > 0.90",
     "tasa_alucinacion": "bajar, meta < 0.30",
     "tasa_abstencion": "subir = 1 - tasa_alucinacion",
@@ -603,17 +596,6 @@ def main():
     for familia, valores in resultados["por_familia"].items():
         print(f"  {familia:<10} n={valores['n']:<4} exactitud_citas={valores['exactitud_citas']}"
               f"  dice_no_saber={valores['dice_no_saber']}")
-
-    # Solo en los archivos de t1 y t2: se revisan a ojo.
-    control = [c for c in datos["fuera_dominio"]
-               if c.get("bloque") == BLOQUE_CONTROL]
-    if control:
-        print(f"\n=== Control de conocimiento general ({len(control)}) "
-              f"-- revisar a mano ===")
-        for c in control:
-            respuesta = " ".join(c["respuesta"].split())[:90]
-            print(f"  {c['pregunta']}")
-            print(f"    -> {respuesta}...")
 
     print("\n=== Linea para el Excel (pegar en una fila) ===")
     print("\t".join(COLUMNAS))

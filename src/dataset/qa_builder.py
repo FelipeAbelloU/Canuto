@@ -6,8 +6,6 @@ titulo) para armar la cita, y los encabezados (## CONSIDERANDO/RESUELVE,
 
 Formato de salida (alpaca): {"instruction": ..., "input": ..., "output": ...}
 """
-from __future__ import annotations
-
 import json
 import re
 from pathlib import Path
@@ -39,10 +37,7 @@ def _skip_type(tipo: str) -> bool:
 
 
 def _gender(tipo_legible: str) -> tuple[str, str, str]:
-    """Devuelve (articulo, articulo_mayuscula, contraccion) para el tipo.
-
-    'la Resolucion / La / de la'  ·  'el Acuerdo / El / del'
-    """
+    """(articulo, articulo con mayuscula, contraccion): 'el, El, del' o 'la, La, de la'."""
     t = tipo_legible.lower()
     # Acta es femenino pero lleva articulo masculino ("el acta", "del acta").
     if t.startswith(("acuerdo", "decreto", "acta", "documento", "reglamento", "plan")):
@@ -443,9 +438,6 @@ def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None
     return pairs
 
 
-# Negativos: sin ellos el modelo nunca aprende a decir que no sabe. Empiezan
-# siempre con "No tengo informacion" o "No puedo" para reconocerlos al evaluar.
-
 def cita_completa(meta: dict) -> str:
     """La cita con su articulo: 'el Acuerdo Superior No. 9 de 2022'."""
     tipo, cita, _ = _doc_ref(meta)
@@ -465,6 +457,8 @@ def ultimo_articulo(body_md: str) -> int:
     return max(nums + [len(st.articles)])
 
 
+# Negativos: sin ellos el modelo nunca aprende a decir que no sabe. Empiezan
+# siempre con "No tengo informacion" o "No puedo" para reconocerlos al evaluar.
 def _negativo(pregunta: str, respuesta: str) -> QAPair:
     return QAPair(pregunta, respuesta, "negativo")
 

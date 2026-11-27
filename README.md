@@ -21,15 +21,21 @@ PDF/  ->  data/extracted/*.md  ->  dataset_alpaca.json  ->  train/val/test  ->  
    escaneados con OCR (docling). El resultado conserva la estructura legal del
    documento (CONSIDERANDO, RESUELVE, ARTICULO, PARAGRAFO).
 2. **Dataset**: cada articulo da dos preguntas con cita y la misma respuesta (el
-   texto real del articulo). Los documentos clave suman preguntas abiertas, sin
-   cita: unas escritas a mano y otras generadas con Qwen y revisadas una por una.
-   Cada documento aporta tantos negativos como positivos (articulos o documentos
-   que no existen, tipo o año equivocado), cuya respuesta es "No tengo
-   informacion...", para que el modelo aprenda a reconocer lo que no sabe.
+   texto real del articulo); en los documentos clave hay una tercera con su nombre
+   comun. Si el articulo no cabe, la respuesta es su primera oracion y remite al
+   documento. Los documentos clave suman preguntas abiertas, sin cita: unas escritas
+   a mano y otras generadas con Qwen y revisadas una por una. Tambien hay preguntas
+   con premisa falsa (el estudiante da por cierto un dato equivocado) y preguntas
+   amables (saludos, agradecimientos, pedidos fuera de tema). Cada documento aporta
+   tantos negativos como positivos (articulos o documentos que no existen, tipo o año
+   equivocado), cuya respuesta es "No tengo informacion...", para que el modelo
+   aprenda a reconocer lo que no sabe.
 3. **Entrenamiento**: fine-tuning con QLoRA (el modelo base se carga en 4 bits y solo
    se entrena el adaptador).
-4. **Evaluacion**: el 20 % de los pares se aparta al azar para la prueba (semilla 42).
-   Se suma un conjunto de preguntas fuera de dominio para medir la alucinacion.
+4. **Evaluacion**: los pares se parten 80/10/10 por familia (semilla 42). Con la
+   validacion se eligen los hiperparametros y la prueba se usa una sola vez, con el
+   mejor modelo. Se suma un conjunto de preguntas fuera de dominio para medir la
+   alucinacion.
 5. **Uso**: la interfaz web en Django carga el modelo base mas el adaptador entrenado.
 
 ## Instalacion
@@ -73,13 +79,13 @@ abiertas con Qwen; ya generadas y revisadas en `data/dataset/preguntas_tema.json
 `train_gpu.py` no recibe argumentos: los hiperparametros se editan en el bloque de
 constantes del principio del archivo, que es la unica fuente de verdad de cada corrida.
 El nombre de la carpeta de salida se arma solo con esos valores
-(`data/checkpoints/t1_7b-e3-lr2e4-r16-wd0.0`), de modo que dos corridas nunca se pisan.
+(`data/checkpoints/v3t1_7b-e4-lr2e4-r16-wd0.01-do0.05-wu0.1`), de modo que dos corridas nunca se pisan.
 
 Las curvas de perdida van a Weights & Biases (hay que correr `wandb login` una vez en la
 maquina; con `WANDB_MODE=offline` se guardan en local y se suben despues).
 
 ```bash
-python scripts/evaluate.py --checkpoint data/checkpoints/t1_7b-e3-lr2e4-r16-wd0.0
+python scripts/evaluate.py --checkpoint data/checkpoints/v3t1_7b-e4-lr2e4-r16-wd0.01-do0.05-wu0.1
 ```
 
 La evaluacion se hace en dos fases: primero genera las respuestas del modelo y las guarda

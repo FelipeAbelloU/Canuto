@@ -3,8 +3,6 @@
 Usa pymupdf4llm y, si falla, cae a pdfplumber. Tambien marca la capa de
 texto corrupta para desviar el PDF a OCR.
 """
-from __future__ import annotations
-
 import re
 from pathlib import Path
 from collections import Counter

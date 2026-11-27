@@ -5,8 +5,6 @@ YAML) y la estructura legal del cuerpo (CONSIDERANDO/RESUELVE/ARTICULO/PARAGRAFO
 que se detecta con regex y se promueve a encabezados (##, ###, ####) para que
 qa_builder pueda recorrerlo por secciones.
 """
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from pathlib import Path

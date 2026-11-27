@@ -2,7 +2,7 @@
 # Modelo fine-tuneado que responde las preguntas.
 
 model:
-  # Adaptador que usan el chat y la web, p. ej. data/checkpoints/t2_7b-e4-lr2e4-r16-wd0.01-do0.05-wu0.1
+  # Adaptador que usan el chat y la web, p. ej. data/checkpoints/v3t1_7b-e4-lr2e4-r16-wd0.01-do0.05-wu0.1
   # Vacio = sin modelo. evaluate.py no lo usa: recibe la carpeta por --checkpoint.
   checkpoint_path: ""
   device: cuda
@@ -20,13 +20,13 @@ model:
     Universidad de los Llanos. Si no tienes la información o la pregunta no trata
     sobre la normativa, dilo con claridad y no inventes.
 
-# Paso 1: PDFs -> Markdown.
+# PDF -> Markdown (scripts/extract_text.py)
 extraction:
   pdf_dir: "PDF"
   raw_dir: "data/raw"            # texto crudo de cada PDF (etapa 1, se hace una vez)
   output_dir: "data/extracted"   # .md limpios (etapa 2, se rehacen desde el crudo)
 
-# Paso 2: Markdown -> pares pregunta/respuesta.
+# Markdown -> pares pregunta/respuesta (scripts/build_dataset.py)
 dataset:
   input_dir: "data/extracted"
   output_dir: "data/dataset"
