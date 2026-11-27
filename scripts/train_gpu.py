@@ -13,7 +13,6 @@ Uso:
 """
 import json
 import os
-import random
 import sys
 from pathlib import Path
 
@@ -39,6 +38,7 @@ WARMUP_RATIO = 0.1        # 0.03, 0.1, 0.2    (5-10% de los pasos es lo usual)
 # Fijos: cambiarlos rompe la comparacion entre corridas.
 MODELO_BASE = "Qwen/Qwen2.5-7B-Instruct"
 DATASET_TRAIN = RAIZ / "data/dataset/train.json"
+DATASET_VAL = RAIZ / "data/dataset/val.json"
 SEQ_LEN = 2048            # con 1024 se cortaba el 27 % del texto
 BATCH_SIZE = 1            # batch efectivo = 1 x 8 = 8 (limite de los 16 GB)
 ACUMULACION = 8
@@ -49,11 +49,6 @@ LORA_TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj",
 # Cada cuantos pasos se mide la validacion (mas chico = mas lento). Con el
 # dataset v2 son ~5.000 pasos por epoca: 1000 da ~5 puntos por epoca.
 EVAL_STEPS = 1000
-
-# Validacion: 5 % del train (nunca del test). Semilla fija para que todas las
-# corridas validen con los mismos ejemplos.
-FRACCION_VALIDACION = 0.05
-SEMILLA_VALIDACION = 42
 
 PROYECTO_WANDB = "canuto"
 
@@ -146,16 +141,10 @@ def main():
 
     print("[2/4] Dataset...")
     system_prompt = load_config(str(RAIZ / "config/config.yaml"))["model"]["system_prompt"]
-    textos = cargar_textos(DATASET_TRAIN, tokenizer, system_prompt)
+    ds_train = Dataset.from_list(cargar_textos(DATASET_TRAIN, tokenizer, system_prompt))
+    ds_val = Dataset.from_list(cargar_textos(DATASET_VAL, tokenizer, system_prompt))
     print(f"      system prompt: {system_prompt[:60]}...")
-    random.Random(SEMILLA_VALIDACION).shuffle(textos)
-    n_val = max(1, int(len(textos) * FRACCION_VALIDACION))
-    ds_val = Dataset.from_list(textos[:n_val])
-    ds_train = Dataset.from_list(textos[n_val:])
-    print(f"      {len(ds_train)} de entrenamiento + {n_val} de validacion")
-    if n_val < 20:
-        print(f"      OJO: con {n_val} ejemplos la curva de validacion sale irregular.")
-        print("      Si cuesta leerla, sube FRACCION_VALIDACION a 0.10 y no la muevas mas.")
+    print(f"      {len(ds_train)} de entrenamiento + {len(ds_val)} de validacion")
 
     print("[3/4] Modelo base en 4-bit (QLoRA)...")
     bnb_config = BitsAndBytesConfig(
@@ -281,9 +270,7 @@ def main():
         "target_modules": LORA_TARGET_MODULES,
         "modelo_base": MODELO_BASE,
         "n_train": len(ds_train),
-        "n_validacion": n_val,
-        "fraccion_validacion": FRACCION_VALIDACION,
-        "semilla_validacion": SEMILLA_VALIDACION,
+        "n_validacion": len(ds_val),
     }
     with open(salida / "hiperparametros.json", "w", encoding="utf-8") as f:
         json.dump(hiperparametros, f, ensure_ascii=False, indent=2)

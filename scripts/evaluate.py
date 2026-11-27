@@ -1,12 +1,14 @@
-"""Evalua un checkpoint con una muestra fija del test y el examen fuera de dominio.
+"""Evalua un checkpoint con una muestra fija de validacion (o de prueba) y el examen fuera de dominio.
 
-Generar las respuestas tarda ~45 min y se guardan en data/eval/<checkpoint>.json;
+En el barrido se mide sobre val.json; test.json se usa una sola vez, con el ganador.
+Generar las respuestas tarda ~45 min y se guardan en data/eval/<checkpoint>_<conjunto>.json;
 medir tarda segundos, asi que si ese archivo existe se reutiliza.
 La exactitud de citas y la tasa de alucinacion deciden el ganador; las demas son de apoyo.
 Al final imprime la linea para pegar en el Excel.
 
 Uso:
     python scripts/evaluate.py --checkpoint data/checkpoints/v3t1_7b-e4-lr2e4-r16-wd0.01-do0.05-wu0.1
+    python scripts/evaluate.py --checkpoint <carpeta> --conjunto test
     python scripts/evaluate.py --checkpoint <carpeta> --regenerar
     python scripts/evaluate.py --checkpoint <carpeta> --limit 10   # solo para probar el script
 """
@@ -32,7 +34,7 @@ MAX_NEW_TOKENS = 1024
 TEMPERATURA = 0           # greedy: la misma pregunta da siempre la misma respuesta
 SEQ_LEN = 2048            # el mismo del entrenamiento
 
-# Muestra fija del test por familia: las primeras 150 traian 1 sola B y ninguna E.
+# Muestra fija por familia: las primeras 150 traian 1 sola B y ninguna E.
 # La E tiene 26 en el test v2: entran todas.
 MUESTRA = {"A": 60, "B": 40, "E": 26, "negativo": 60}
 SEMILLA_MUESTRA = 2026
@@ -71,7 +73,8 @@ def parse_args():
     p = argparse.ArgumentParser(description="Evaluacion de un checkpoint de CANUTO")
     p.add_argument("--checkpoint", default=None,
                    help="Carpeta del adaptador. Si no se pasa, usa la de config.yaml")
-    p.add_argument("--test", default=str(RAIZ / "data/dataset/test.json"))
+    p.add_argument("--conjunto", choices=["val", "test"], default="val",
+                   help="val para elegir perillas; test solo para el ganador")
     p.add_argument("--fuera-dominio",
                    default=str(RAIZ / "data/dataset/preguntas_fuera_dominio.json"))
     p.add_argument("--config", default=str(RAIZ / "config/config.yaml"))
@@ -485,7 +488,7 @@ COLUMNAS_HIPER = [
     "lora_dropout", "weight_decay", "warmup_ratio", "batch_efectivo", "seq_len",
 ]
 COLUMNAS_METRICAS = [
-    "fecha", "checkpoint", "n_test", "n_fuera",
+    "fecha", "checkpoint", "conjunto", "n_test", "n_fuera",
     "exactitud_citas", "tasa_alucinacion", "tasa_abstencion",
     "bertscore_f1", "coseno_sem", "f1_tokens",
     "rouge_l", "bleu", "cider",
@@ -523,7 +526,7 @@ def main():
         sys.exit(1)
 
     nombre = Path(checkpoint).name
-    ruta_respuestas = RAIZ / "data/eval" / f"{nombre}.json"
+    ruta_respuestas = RAIZ / "data/eval" / f"{nombre}_{args.conjunto}.json"
 
     if ruta_respuestas.exists() and not args.regenerar:
         print(f"Reutilizando respuestas de: {ruta_respuestas}")
@@ -558,7 +561,7 @@ def main():
                   "--regenerar.")
             sys.exit(1)
     else:
-        with open(args.test, encoding="utf-8") as f:
+        with open(RAIZ / f"data/dataset/{args.conjunto}.json", encoding="utf-8") as f:
             test = muestra_por_familia(json.load(f))
         if args.limit:
             test = test[:args.limit]
@@ -573,6 +576,7 @@ def main():
 
     hp = hiperparametros(checkpoint)
     resultados = calcular_metricas(datos, hp)
+    resultados["conjunto"] = args.conjunto
 
     faltan = [k for k in COLUMNAS_HIPER if resultados.get(k) is None]
     if faltan:
@@ -594,7 +598,7 @@ def main():
         print(f"  {bloque:<24} {tasa}")
 
     resultados["por_familia"] = por_familia(datos["casos"])
-    print("\n=== Por familia del test (dice_no_saber: alto en negativos, bajo en el resto) ===")
+    print(f"\n=== Por familia en {args.conjunto} (dice_no_saber: alto en negativos, bajo en el resto) ===")
     for familia, valores in resultados["por_familia"].items():
         print(f"  {familia:<10} n={valores['n']:<4} exactitud_citas={valores['exactitud_citas']}"
               f"  dice_no_saber={valores['dice_no_saber']}")
@@ -614,7 +618,7 @@ def main():
     print("\t".join(COLUMNAS))
     print("\t".join(str(resultados[k]) for k in COLUMNAS))
 
-    ruta_metricas = RAIZ / "data/eval" / f"{nombre}_metricas.json"
+    ruta_metricas = RAIZ / "data/eval" / f"{nombre}_{args.conjunto}_metricas.json"
     with open(ruta_metricas, "w", encoding="utf-8") as f:
         json.dump(resultados, f, ensure_ascii=False, indent=2)
     print(f"\nRespaldo de las metricas: {ruta_metricas}")

@@ -1,6 +1,6 @@
 """Revision del dataset antes de entrenar: conteos y problemas que deben dar 0.
 
-Lee dataset_alpaca.json, train.json y test.json. No cambia nada.
+Lee dataset_alpaca.json, train.json, val.json y test.json. No cambia nada.
 
 Uso:
     python scripts/revisar_dataset.py
@@ -53,17 +53,18 @@ def tipo_negativo(par):
 def main():
     todo = cargar("dataset_alpaca.json")
     train = cargar("train.json")
+    val = cargar("val.json")
     test = cargar("test.json")
 
     print("1. Pares por familia")
-    print(f"   {'familia':<10}{'total':>8}{'train':>8}{'test':>8}")
-    familias = [Counter(p["familia"] for p in d) for d in (todo, train, test)]
+    print(f"   {'familia':<10}{'total':>8}{'train':>8}{'val':>8}{'test':>8}")
+    familias = [Counter(p["familia"] for p in d) for d in (todo, train, val, test)]
     for fam in ["A", "B", "E", "negativo"]:
-        print(f"   {fam:<10}{familias[0][fam]:>8}{familias[1][fam]:>8}{familias[2][fam]:>8}")
-    print(f"   {'total':<10}{len(todo):>8}{len(train):>8}{len(test):>8}")
+        print(f"   {fam:<10}" + "".join(f"{c[fam]:>8}" for c in familias))
+    print(f"   {'total':<10}{len(todo):>8}{len(train):>8}{len(val):>8}{len(test):>8}")
     positivos = sum(1 for p in todo if p["familia"] != "negativo")
     print(f"   negativos por cada positivo: {familias[0]['negativo'] / positivos:.2f}")
-    print(f"   prueba: {len(test) / len(todo):.1%} del total")
+    print(f"   validacion: {len(val) / len(todo):.1%} del total, prueba: {len(test) / len(todo):.1%}")
 
     print("\n2. Negativos por tipo")
     tipos = Counter(tipo_negativo(p) for p in todo if p["familia"] == "negativo")
@@ -87,9 +88,12 @@ def main():
     for p in todo:
         respuestas[p["instruction"]].add(p["output"])
     en_train = {p["instruction"] for p in train}
+    en_train_o_val = en_train | {p["instruction"] for p in val}
     print(f"   preguntas repetidas: {sum(1 for n in preguntas.values() if n > 1)}")
     print(f"   misma pregunta con dos respuestas: {sum(1 for r in respuestas.values() if len(r) > 1)}")
-    print(f"   preguntas de prueba que estan en train: {sum(1 for p in test if p['instruction'] in en_train)}")
+    print(f"   preguntas de validacion que estan en train: {sum(1 for p in val if p['instruction'] in en_train)}")
+    print(f"   preguntas de prueba que estan en train o en validacion: "
+          f"{sum(1 for p in test if p['instruction'] in en_train_o_val)}")
     print(f"   respuestas vacias: {sum(1 for p in todo if not p['output'].strip())}")
     print(f"   cedulas/pasaportes/codigos sin tapar: {sum(1 for p in todo if enmascarar(p['output']) != p['output'])}")
     print(f"   respuestas con basura del OCR: {sum(1 for p in todo if tiene_basura_ocr(p['output']))}")

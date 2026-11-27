@@ -14,7 +14,7 @@ Proyecto de grado — Ingenieria de Sistemas, Universidad de los Llanos.
 El pipeline va del PDF original hasta el modelo que responde en la pagina web:
 
 ```
-PDF/  ->  data/extracted/*.md  ->  dataset_alpaca.json  ->  train/test  ->  adaptador LoRA
+PDF/  ->  data/extracted/*.md  ->  dataset_alpaca.json  ->  train/val/test  ->  adaptador LoRA
 ```
 
 1. **Extraccion**: los PDFs digitales se convierten a Markdown con pymupdf4llm y los
@@ -53,7 +53,7 @@ python scripts/extract_text.py            # PDFs digitales a Markdown
 python scripts/extract_text.py --ocr      # escaneados (usar el venv de docling)
 python scripts/extract_text.py --solo-md  # rehace los .md desde data/raw/ sin repetir el OCR
 python scripts/build_dataset.py           # pares pregunta-respuesta
-python scripts/split_dataset.py           # division 80/20
+python scripts/split_dataset.py           # division 80/10/10 por familia
 python scripts/train_gpu.py               # entrenamiento QLoRA
 
 python scripts/chat_cli.py                # probar el modelo por terminal
@@ -83,7 +83,9 @@ python scripts/evaluate.py --checkpoint data/checkpoints/t1_7b-e3-lr2e4-r16-wd0.
 ```
 
 La evaluacion se hace en dos fases: primero genera las respuestas del modelo y las guarda
-en `data/eval/<nombre>.json`, y despues calcula las metricas leyendo ese archivo. Si el
+en `data/eval/<nombre>_<conjunto>.json`, y despues calcula las metricas leyendo ese archivo.
+Por defecto mide sobre `val.json`, que sirve para elegir las perillas; `--conjunto test` se
+corre una sola vez, con el modelo ganador. Si el
 archivo ya existe se reutiliza, asi que recalcular metricas cuesta segundos en vez de
 volver a generar; `--regenerar` fuerza a generarlas de nuevo. Al terminar imprime los
 hiperparametros y las metricas de la corrida en una linea separada por tabulaciones,
