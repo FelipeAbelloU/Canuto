@@ -9,7 +9,7 @@ ACUERDO_ACADEMICO 16 2025 | el acuerdo de opciones de grado
 RESOLUCION_CONSEJO_DE_FACULTAD_-_FCBI 61 2025 | la resolución de opciones de grado de la Facultad de Ciencias Básicas e Ingeniería
 ACUERDO_ACADEMICO 11 2025 | el acuerdo de segunda lengua de posgrado
 ACUERDO_ACADEMICO 3 2023 | el Plan de Bilingüismo BULL
-ACUERDO_ACADEMICO 14 2021 | el acuerdo de movilidad académica nacional e internacional
+ACUERDO_ACADEMICO 20 2026 | el acuerdo de movilidad académica nacional e internacional
 ACUERDO_SUPERIOR 7 2024 | el acuerdo de tarifas de derechos pecuniarios
 ACUERDO_SUPERIOR 1 2015 | el reglamento de inscripción, selección y admisión
 ACUERDO_SUPERIOR 9 2025 | el acuerdo de requisitos para ser representante estudiantil

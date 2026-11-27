@@ -54,6 +54,11 @@ def _gender(tipo_legible: str) -> tuple[str, str, str]:
 _NATIONAL_HINTS = ("NACIONAL", "MINISTERIO", "_MEN", "CONPES", "LEY", "ORDENANZA", "CESU")
 
 
+def _de(nombre: str) -> str:
+    """'de' + nombre, con la contraccion: 'el Estatuto' -> 'del Estatuto'."""
+    return "del " + nombre[3:] if nombre.startswith("el ") else "de " + nombre
+
+
 def _is_national(tipo: str) -> bool:
     u = tipo.upper()
     return u == "LEY" or any(h in u for h in _NATIONAL_HINTS)
@@ -344,10 +349,11 @@ def _primera_oracion(texto: str) -> str:
     return texto[:corte].strip()
 
 
-def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None) -> list[QAPair]:
-    """Pares de un documento: su descripcion y, por articulo, 2 redacciones con la
-    MISMA respuesta (asi split_dataset.py manda una a prueba).
-    modificados = {articulo: cita que lo modifico}.
+def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None,
+                       nombre: str = "") -> list[QAPair]:
+    """Pares de un documento: su descripcion y, por articulo, 2 o 3 redacciones con la
+    MISMA respuesta. modificados = {articulo: cita que lo modifico}; nombre = nombre
+    comun si es documento clave ("el Reglamento Estudiantil de pregrado").
     """
     if _skip_type(meta.get("tipo", "")):
         return []
@@ -367,15 +373,29 @@ def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None
         pairs.append(QAPair(f"¿De qué trata {la} {cita}{suf_q}?", intro_ans))
         pairs.append(QAPair(f"¿Qué regula {la} {cita}{suf_q}?", intro_ans))
 
-    # A1 con la cita formal, A2 como la escribe un estudiante. {0} = "el artículo 5".
+    # A1 con la cita formal. A2 como la escribe un estudiante: "artículo 1" y no "primero",
+    # y en la mitad de los articulos el numero con ceros como en SIRIUS ("020 de 2021").
+    # A3 solo en los documentos clave, con el nombre comun.
     cita_simple = cita.replace(" No. ", " ")
-    plantillas = [f"¿Qué establece {{0}} {de_la} {cita}{suf_q}?",
-                  f"¿Qué dice {{0}} {de_la} {cita_simple}?"]
+    numero = meta.get("numero", "")
+    cita_ceros = cita_simple
+    if numero.isdigit() and not nacional:
+        cita_ceros = cita_simple.replace(f" {numero} de ", f" {int(numero):03d} de ", 1)
+
+    def preguntas(objeto: str, i: int) -> list[str]:
+        con_numero = re.sub(r"artículo (\w+)",
+                            lambda m: f"artículo {_ORDINAL_VALOR.get(m.group(1).lower(), m.group(1))}", objeto)
+        qs = [f"¿Qué establece {objeto} {de_la} {cita}{suf_q}?",
+              f"¿Qué dice {con_numero} {de_la} {cita_ceros if i % 2 == 0 else cita_simple}?"]
+        if nombre:
+            qs.append(f"¿Me puede explicar {objeto} {_de(nombre)} ({cita_simple})?")
+        return qs
+
     # Lo que no cabe se remite al documento; con RAG se respondera el detalle.
     remision = f" completo es extenso; puedes consultarlo en {la} {cita}."
     modificados = modificados or {}
 
-    for raw_num, content in st.articles:
+    for i, (raw_num, content) in enumerate(st.articles):
         num = _valid_num(raw_num)
         del_art = f"del artículo {num} {de_la} {cita}"
         modif = f" Este artículo fue modificado por {modificados[num]}." if num in modificados else ""
@@ -383,7 +403,7 @@ def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None
         inicio = f"Según el artículo {num} {de_la} {cita}{entidad}, se establece:"
         a = f"{inicio} {content}{modif}"
         if len(a) <= LIMITE_RESPUESTA:
-            pairs.extend(QAPair(p.format(f"el artículo {num}"), a) for p in plantillas)
+            pairs.extend(QAPair(q, a) for q in preguntas(f"el artículo {num}", i))
             continue
 
         # Una tabla grande no se puede recitar sin inventar filas: se quita.
@@ -402,7 +422,7 @@ def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None
             if len(inicio) + len(texto) + len(final) >= LIMITE_RESPUESTA:
                 cual = "El parágrafo" if objeto.startswith("el parágrafo") else "El artículo"
                 texto = f"{_primera_oracion(texto)} {cual}{remision}"
-            pairs.extend(QAPair(p.format(objeto), f"{inicio} {texto}{final}") for p in plantillas)
+            pairs.extend(QAPair(q, f"{inicio} {texto}{final}") for q in preguntas(objeto, i))
 
     # Documentos sin articulos (actas, comunicados).
     if not st.articles:

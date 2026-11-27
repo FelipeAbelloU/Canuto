@@ -72,6 +72,17 @@ def cargar_documentos(archivos: list[Path], correcciones: dict) -> tuple[list, s
     return docs, usadas, excluidos
 
 
+def cargar_clave(ruta: Path) -> dict:
+    """Lee config/documentos_clave.txt: (tipo, numero, año) -> nombre comun."""
+    clave = {}
+    for linea in ruta.read_text(encoding="utf-8").splitlines():
+        linea = linea.split("#")[0]
+        if "|" in linea:
+            cita, nombre = linea.split("|")
+            clave[tuple(cita.split())] = nombre.strip()
+    return clave
+
+
 def cargar_modificados(ruta: Path) -> dict:
     """Lee config/articulos_modificados.tsv: (tipo, numero, año) -> {articulo: (tipo, numero, año)}."""
     modificados: dict = {}
@@ -134,7 +145,9 @@ def main():
     citas = {cita_key(meta): cita_completa(meta) for _, meta, _ in docs}
     modificados = {doc: {art: citas.get(por) for art, por in arts.items()}
                    for doc, arts in cargar_modificados(root / "config/articulos_modificados.tsv").items()}
-    faltan = [d for d in modificados if d not in citas]
+    clave = cargar_clave(root / "config/documentos_clave.txt")
+    faltan = [d for d in clave if d not in citas]
+    faltan += [d for d in modificados if d not in citas]
     faltan += [(doc, art) for doc, arts in modificados.items() for art, cita in arts.items() if cita is None]
     print(f"Documentos con articulos modificados: {len(modificados)}")
     for d in faltan:
@@ -157,7 +170,7 @@ def main():
             continue
 
         key = cita_key(meta)
-        pairs = generate_heuristic(body, meta, modificados.get(key))
+        pairs = generate_heuristic(body, meta, modificados.get(key), clave.get(key, ""))
         # Se quitan antes de contar los negativos para que sigan 1:1.
         for p in pairs:
             if tiene_basura_ocr(p.answer):
