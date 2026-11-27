@@ -164,6 +164,9 @@ _HOJA_RE = re.compile(r"^Hoja\s*\S{0,4}\s*\d{1,3}$", re.IGNORECASE)
 # Linea de fecha suelta tipo "( Mayo 05 )".
 _DATE_LINE_RE = re.compile(r"^\(\s*[A-Za-zÁÉÍÓÚáéíóú]+\.?\s+\d{1,2}\s*\)$")
 
+# Item de lista ("1.", "b)", "iv."): puede repetirse en varios articulos y no es membrete.
+_ITEM_LISTA_RE = re.compile(r"^(\d{1,3}|[a-zñ]|[ivxlc]+)[.)]\s", re.IGNORECASE)
+
 # Separador de pagina / regla horizontal que inserta pymupdf4llm.
 _HR_RE = re.compile(r"^-{3,}$")
 
@@ -241,7 +244,7 @@ def _normalize_markdown(md: str) -> str:
         if _is_table_line(raw):
             continue
         s = _strip_decoration(raw)
-        if len(s) >= 25:
+        if len(s) >= 25 and not _ITEM_LISTA_RE.match(s):
             freq[s.lower()] += 1
 
     out_lines: list[str] = []
