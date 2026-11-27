@@ -176,7 +176,8 @@ def main():
             if tiene_basura_ocr(p.answer):
                 quitados_ocr.add(p.question)
         pairs = [p for p in pairs if p.question not in quitados_ocr]
-        negs = generate_negatives(meta, indice, rng, len(pairs), preguntas_negativas)   # 1:1 por documento
+        negs = generate_negatives(meta, indice, rng, len(pairs), preguntas_negativas,
+                                  clave.get(key, ""))   # 1:1 por documento
 
         rel = src_path.relative_to(input_dir).as_posix()
         print(f"  [{tipo or '—'}] {rel}: {len(pairs)} pares QA + {len(negs)} negativos")

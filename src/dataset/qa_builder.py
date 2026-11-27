@@ -477,7 +477,8 @@ _TIPOS_CONFUNDIBLES = {
 }
 
 
-def generate_negatives(meta: dict, indice: dict, rng, cuantos: int, vistas: set) -> list[QAPair]:
+def generate_negatives(meta: dict, indice: dict, rng, cuantos: int, vistas: set,
+                       nombre: str = "") -> list[QAPair]:
     """Hasta `cuantos` preguntas sobre algo que no esta en el corpus: un articulo
     despues del ultimo, el documento con otro año, otro numero u otro tipo. `indice`
     (todo el corpus) confirma que no esta; `vistas` (compartido entre documentos) evita
@@ -487,7 +488,8 @@ def generate_negatives(meta: dict, indice: dict, rng, cuantos: int, vistas: set)
 
     tipo, cita, _ = _doc_ref(meta)
     la, _, de_la = _gender(tipo)
-    suf_q = "" if _is_national(meta.get("tipo", "")) else " de Unillanos"
+    nacional = _is_national(meta.get("tipo", ""))
+    suf_q = "" if nacional else " de Unillanos"
     key = cita_key(meta)
     numero, anio = meta.get("numero", ""), meta.get("anio", "")
     ultimo = indice.get(key, 0)
@@ -497,7 +499,7 @@ def generate_negatives(meta: dict, indice: dict, rng, cuantos: int, vistas: set)
 
     def articulo():
         n = ultimo + rng.randint(1, max(80, ultimo))
-        return (f"el artículo {n} {de_la} {cita}",
+        return (f"el artículo {n}",
                 f"No tengo información sobre el artículo {n} {de_la} {cita}. "
                 f"Es posible que ese artículo no exista; te sugiero verificar el número del artículo.")
 
@@ -534,7 +536,32 @@ def generate_negatives(meta: dict, indice: dict, rng, cuantos: int, vistas: set)
     if not generadores:
         return []
 
-    # Las mismas dos redacciones de los positivos (A1 y A2).
+    def simple(texto):
+        # como lo escribe un estudiante: sin "No." y, la mitad de las veces, con ceros
+        texto = texto.replace(" No. ", " ")
+        if not nacional and rng.random() < 0.5:
+            texto = re.sub(r" (\d{1,2}) de (\d{4})", lambda m: f" {int(m.group(1)):03d} de {m.group(2)}", texto)
+        return texto
+
+    # Las mismas formas de pregunta de los positivos (nunca las del examen) y con pesos
+    # parecidos: si una forma rara tuviera casi solo negativos, el modelo aprenderia
+    # a decir que no sabe por la forma y no por la cita.
+    def pregunta_de(asunto):
+        if asunto.startswith("el artículo"):
+            del_articulo = asunto.replace("el ", "del ", 1)
+            formas = {f"¿Qué establece {asunto} {de_la} {cita}{suf_q}?": 4,
+                      f"¿Qué dice {asunto} {de_la} {simple(cita)}?": 4,
+                      f"¿Qué establece el parágrafo 1 {del_articulo} {de_la} {cita}{suf_q}?": 1}
+            if nombre:
+                formas[f"¿Me puede explicar {asunto} {_de(nombre)} ({cita.replace(' No. ', ' ')})?"] = 2
+        else:
+            formas = {f"¿De qué trata {asunto}{suf_q}?": 6, f"¿Qué regula {asunto}{suf_q}?": 6,
+                      f"¿Qué dice {simple(asunto)}?": 3,
+                      f"¿Qué establece el artículo 1 {_de(asunto)}{suf_q}?": 3,
+                      f"¿Por qué se expidió {simple(asunto)}?": 0.1,
+                      f"¿Cuál es el fundamento {_de(asunto)}{suf_q}?": 0.1}
+        return rng.choices(list(formas), weights=list(formas.values()))[0]
+
     pairs = []
     for _ in range(cuantos * 10):
         if len(pairs) >= cuantos:
@@ -543,7 +570,7 @@ def generate_negatives(meta: dict, indice: dict, rng, cuantos: int, vistas: set)
         if nuevo is None:
             continue
         asunto, respuesta = nuevo
-        pregunta = rng.choice([f"¿Qué establece {asunto}{suf_q}?", f"¿Qué dice {asunto.replace(' No. ', ' ')}?"])
+        pregunta = pregunta_de(asunto)
         if pregunta not in vistas:
             vistas.add(pregunta)
             pairs.append(_negativo(pregunta, respuesta))
