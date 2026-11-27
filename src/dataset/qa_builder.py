@@ -240,7 +240,9 @@ def _parse_structure(body_md: str) -> DocStructure:
     st.resuelve = _join(sections.get("RESUELVE", []) or sections.get("ACUERDA", []))
     st.citados_considerando = citados
 
-    propios, st.pegados = _ordenar_articulos([(num, _join(ls)) for num, ls in articles])
+    # el "°" de "ARTÍCULO 5°." a veces queda al inicio del texto: "°. El Consejo..."
+    propios, st.pegados = _ordenar_articulos(
+        [(num, re.sub(r"^[°º][.:\-–\s]*", "", _join(ls))) for num, ls in articles])
 
     # Numero invalido, repetido o sin texto: el articulo se descarta, nunca se inventa.
     cuenta: dict[str, int] = {}
