@@ -326,28 +326,20 @@ def _separar_paragrafos(texto: str) -> tuple[str, list[tuple[str, str]]]:
     return cuerpo, paragrafos
 
 
-def _trozos(texto: str, limite: int) -> list[str]:
-    """Parte un texto largo en trozos de menos de `limite` caracteres. Corta en un
-    literal ("a)"), un numeral ("2.") o un punto seguido, nunca a mitad de frase."""
-    piezas = []
-    for p in re.split(r"(?<=[.;:])\s+(?=[a-zñ]\)\s|\d{1,2}[.)]\s|[A-ZÁÉÍÓÚÑ¿])", texto):
-        # Ultimo recurso (tablas que el OCR leyo sin "|"): entre palabras.
-        while len(p) > limite:
-            corte = p.rfind(" ", 0, limite)
-            corte = corte if corte > 0 else limite
-            piezas.append(p[:corte])
-            p = p[corte:].strip()
-        piezas.append(p)
-    trozos, actual = [], ""
-    for p in piezas:
-        if actual and len(actual) + 1 + len(p) > limite:
-            trozos.append(actual)
-            actual = p
-        else:
-            actual = f"{actual} {p}".strip()
-    if actual:
-        trozos.append(actual)
-    return trozos
+# "No. 3" y "Art. 5" no cierran la oracion.
+_FIN_ORACION_RE = re.compile(r"(?<!\bNo)(?<!\bArt)(?<!\bart)[.:;](?=\s|$)")
+
+
+def _primera_oracion(texto: str) -> str:
+    """Primera oracion de un texto largo; si es solo el titulo ("SANCIONES."), tambien la siguiente."""
+    fin = _FIN_ORACION_RE.search(texto)
+    corte = fin.end() if fin else len(texto)
+    if fin and corte < 60:
+        otro = _FIN_ORACION_RE.search(texto, corte)
+        corte = otro.end() if otro else len(texto)
+    if corte > 400:
+        return texto[:400].rsplit(" ", 1)[0] + "…"
+    return texto[:corte].strip()
 
 
 def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None) -> list[QAPair]:
@@ -373,11 +365,12 @@ def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None
         pairs.append(QAPair(f"¿De qué trata {la} {cita}{suf_q}?", intro_ans))
         pairs.append(QAPair(f"¿Qué regula {la} {cita}{suf_q}?", intro_ans))
 
-    # A1 con la cita formal, A2 como la escribe un estudiante.
-    # {0} = "el artículo 5", {1} = "(parte i de n)".
+    # A1 con la cita formal, A2 como la escribe un estudiante. {0} = "el artículo 5".
     cita_simple = cita.replace(" No. ", " ")
-    plantillas = [f"¿Qué establece {{0}} {de_la} {cita}{suf_q}{{1}}?",
-                  f"¿Qué dice {{0}} {de_la} {cita_simple}{{1}}?"]
+    plantillas = [f"¿Qué establece {{0}} {de_la} {cita}{suf_q}?",
+                  f"¿Qué dice {{0}} {de_la} {cita_simple}?"]
+    # Lo que no cabe se remite al documento; con RAG se respondera el detalle.
+    remision = f" completo es extenso; puedes consultarlo en {la} {cita}."
     modificados = modificados or {}
 
     for raw_num, content in st.articles:
@@ -388,7 +381,7 @@ def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None
         inicio = f"Según el artículo {num} {de_la} {cita}{entidad}, se establece:"
         a = f"{inicio} {content}{modif}"
         if len(a) <= LIMITE_RESPUESTA:
-            pairs.extend(QAPair(p.format(f"el artículo {num}", ""), a) for p in plantillas)
+            pairs.extend(QAPair(p.format(f"el artículo {num}"), a) for p in plantillas)
             continue
 
         # Una tabla grande no se puede recitar sin inventar filas: se quita.
@@ -404,29 +397,26 @@ def generate_heuristic(body_md: str, meta: dict, modificados: dict | None = None
             unidades.append((f"{el_par} del artículo {num}",
                              f"Según {el_par} {del_art}{entidad}, se establece:", texto, ""))
         for objeto, inicio, texto, final in unidades:
-            trozos = _trozos(texto, LIMITE_RESPUESTA - len(inicio) - len(final))
-            for i, trozo in enumerate(trozos, 1):
-                parte = f" (parte {i} de {len(trozos)})" if len(trozos) > 1 else ""
-                fin = final if i == len(trozos) else ""
-                respuesta = f"{inicio}{parte} {trozo}{fin}"
-                pairs.extend(QAPair(p.format(objeto, parte), respuesta) for p in plantillas)
+            if len(inicio) + len(texto) + len(final) >= LIMITE_RESPUESTA:
+                cual = "El parágrafo" if objeto.startswith("el parágrafo") else "El artículo"
+                texto = f"{_primera_oracion(texto)} {cual}{remision}"
+            pairs.extend(QAPair(p.format(objeto), f"{inicio} {texto}{final}") for p in plantillas)
 
     # Documentos sin articulos (actas, comunicados).
     if not st.articles:
         cuerpo = st.resuelve or st.considerando or st.descripcion
         unidades = []
         if cuerpo and not st.descripcion:
-            unidades.append(([f"¿Qué dispone {la} {cita}{suf_q}{{0}}?", f"¿Qué dice {la} {cita_simple}{{0}}?"],
+            unidades.append(([f"¿Qué dispone {la} {cita}{suf_q}?", f"¿Qué dice {la} {cita_simple}?"],
                              f"{La} {cita}{entidad} dispone:", cuerpo))
         if cuerpo and st.considerando:
-            unidades.append(([f"¿Cuál es el fundamento {de_la} {cita}{suf_q}{{0}}?",
-                              f"¿Por qué se expidió {la} {cita_simple}{{0}}?"],
+            unidades.append(([f"¿Cuál es el fundamento {de_la} {cita}{suf_q}?",
+                              f"¿Por qué se expidió {la} {cita_simple}?"],
                              f"{La} {cita}{entidad} considera:", st.considerando))
         for preguntas, inicio, texto in unidades:
-            trozos = _trozos(texto, LIMITE_RESPUESTA - len(inicio))
-            for i, trozo in enumerate(trozos, 1):
-                parte = f" (parte {i} de {len(trozos)})" if len(trozos) > 1 else ""
-                pairs.extend(QAPair(p.format(parte), f"{inicio}{parte} {trozo}") for p in preguntas)
+            if len(inicio) + len(texto) >= LIMITE_RESPUESTA:
+                texto = f"{_primera_oracion(texto)} El texto{remision}"
+            pairs.extend(QAPair(p, f"{inicio} {texto}") for p in preguntas)
 
     return pairs
 

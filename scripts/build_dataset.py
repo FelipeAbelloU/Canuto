@@ -182,6 +182,9 @@ def main():
             continue
         with open(ruta, encoding="utf-8") as f:
             abiertas = [p for p in json.load(f) if p.get("filtro", "ok") == "ok"]
+        # preguntas_tema.json trae citas "(parte i de n)"; se responden con el articulo entero
+        for p in abiertas:
+            p["cita"] = re.sub(r" \(parte \d+ de \d+\)", "", p["cita"])
         por_ocr = [p for p in abiertas if p["cita"] in quitados_ocr]
         sin_articulo = [p for p in abiertas if p["cita"] not in respuesta_de and p["cita"] not in quitados_ocr]
         all_pairs.extend(QAPair(p["pregunta"], respuesta_de[p["cita"]], familia)
