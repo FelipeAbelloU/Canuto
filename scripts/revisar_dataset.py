@@ -59,7 +59,7 @@ def main():
     print("1. Pares por familia")
     print(f"   {'familia':<10}{'total':>8}{'train':>8}{'val':>8}{'test':>8}")
     familias = [Counter(p["familia"] for p in d) for d in (todo, train, val, test)]
-    for fam in ["A", "B", "E", "negativo"]:
+    for fam in ["A", "B", "E", "P", "amable", "negativo"]:
         print(f"   {fam:<10}" + "".join(f"{c[fam]:>8}" for c in familias))
     print(f"   {'total':<10}{len(todo):>8}{len(train):>8}{len(val):>8}{len(test):>8}")
     positivos = sum(1 for p in todo if p["familia"] != "negativo")
@@ -72,7 +72,7 @@ def main():
         print(f"   {nombre:<28}{n:>7}")
 
     print("\n3. Largo de las respuestas (caracteres)")
-    for fam in ["A", "B", "E", "negativo"]:
+    for fam in ["A", "B", "E", "P", "amable", "negativo"]:
         largos = [len(p["output"]) for p in todo if p["familia"] == fam]
         print(f"   {fam:<10} min {min(largos):>5}  promedio {sum(largos) / len(largos):>6.0f}  max {max(largos):>5}")
     partes = sum(1 for p in todo if "(parte " in p["instruction"])

@@ -35,8 +35,8 @@ TEMPERATURA = 0           # greedy: la misma pregunta da siempre la misma respue
 SEQ_LEN = 2048            # el mismo del entrenamiento
 
 # Muestra fija por familia: las primeras 150 traian 1 sola B y ninguna E.
-# La E tiene 26 en el test v2: entran todas.
-MUESTRA = {"A": 60, "B": 40, "E": 26, "negativo": 60}
+# E, P y amables son unas 9, 10 y 20 por conjunto: entran todas.
+MUESTRA = {"A": 60, "B": 40, "E": 20, "P": 20, "amable": 20, "negativo": 60}
 SEMILLA_MUESTRA = 2026
 
 MODELO_EMBEDDINGS ="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -299,7 +299,8 @@ def tasa_abstencion(casos_fuera):
 
 def por_familia(casos):
     """Exactitud de citas y cuantas veces dice que no sabe, por familia. En los
-    negativos lo bueno es que diga que no sabe; en A, B y E, que no lo diga."""
+    negativos lo bueno es que diga que no sabe; en A, B, E y P, que no lo diga.
+    Las amables no citan ningun documento."""
     resultado = {}
     for familia in MUESTRA:
         grupo = [c for c in casos if c.get("familia") == familia]
@@ -308,7 +309,7 @@ def por_familia(casos):
         no_sabe = sum(1 for c in grupo if reconoce_no_saber(c["respuesta"]))
         resultado[familia] = {
             "n": len(grupo),
-            "exactitud_citas": None if familia == "negativo" else round(exactitud_citas(grupo), 4),
+            "exactitud_citas": None if familia in ("negativo", "amable") else round(exactitud_citas(grupo), 4),
             "dice_no_saber": round(no_sabe / len(grupo), 4),
         }
     return resultado
