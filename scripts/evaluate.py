@@ -252,11 +252,11 @@ def citas(texto):
 
 def exactitud_citas(casos):
     """De las respuestas de referencia que citan un documento, en cuantas el
-    modelo menciona esa misma cita."""
+    modelo menciona esa misma cita. Si la pregunta ya trae la cita, copiarla no mide nada."""
     con_cita = aciertos = 0
     for c in casos:
         objetivo = citas(c["referencia"])
-        if objetivo:
+        if objetivo and not objetivo & citas(c["pregunta"]):
             con_cita += 1
             if objetivo & citas(c["respuesta"]):
                 aciertos += 1
@@ -465,7 +465,8 @@ def calcular_metricas(datos, hp):
         "checkpoint": datos["checkpoint"],
         "n_test": n,
         "n_fuera": len(fuera),
-        "exactitud_citas": round(exactitud_citas(casos), 4),
+        # los negativos citan la norma falsa de la pregunta: no son aciertos
+        "exactitud_citas": round(exactitud_citas([c for c in casos if c.get("familia") in ("A", "B", "E", "P")]), 4),
         "citas_inexistentes": round(sum(1 for g in inventadas if g) / len(inventadas), 4) if inventadas else 0.0,
         "tasa_alucinacion": round(tasa_alucinacion(fuera), 4),
         "falso_no_se": tasa_no_se(casos, ("A", "B", "E", "P")),
