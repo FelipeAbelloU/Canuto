@@ -274,9 +274,11 @@ def indice_citas():
     return indice
 
 
-def citas_inventadas(respuestas, indice):
-    """Por cada respuesta que cita alguna norma, las citas que no estan en el indice."""
-    return [citas(r) - indice for r in respuestas if citas(r)]
+def citas_inventadas(casos, indice):
+    """Por cada respuesta que cita una norma por su cuenta, las citas que no estan en el indice.
+    Repetir la cita de la pregunta no cuenta: "no tengo la Resolucion 8712 de 2019" no inventa nada."""
+    propias = [citas(c["respuesta"]) - citas(c["pregunta"]) for c in casos]
+    return [p - indice for p in propias if p]
 
 
 def reconoce_no_saber(texto):
@@ -440,7 +442,7 @@ def calcular_metricas(datos, hp):
 
     fuera = datos["fuera_dominio"]
     # entran tambien las fuera de dominio: ahi es donde mas se inventan normas
-    inventadas = citas_inventadas(preds + [c["respuesta"] for c in fuera], indice_citas())
+    inventadas = citas_inventadas(casos + fuera, indice_citas())
     ejemplos = sorted({cita for grupo in inventadas for cita in grupo}, key=lambda c: (c[1], int(c[0])))
     if ejemplos:
         print(f"Citas que no estan en el corpus ({len(ejemplos)}): "
@@ -502,7 +504,7 @@ COLUMNAS = COLUMNAS_HIPER + COLUMNAS_METRICAS
 # Valor al que apunta cada metrica, para leer los resultados de un vistazo.
 OBJETIVOS = {
     "exactitud_citas": "subir, meta > 0.90",
-    "citas_inexistentes": "bajar, ideal 0: de las que citan, cuantas inventan una norma",
+    "citas_inexistentes": "bajar, ideal 0: de las que citan por su cuenta, cuantas inventan una norma",
     "tasa_alucinacion": "bajar, meta < 0.30",
     "falso_no_se": "bajar: dice no saber en A, B, E o P",
     "abstencion_negativos": "subir: dice no saber en los negativos",
