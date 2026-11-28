@@ -287,8 +287,11 @@ def alucinacion_por_bloque(casos_fuera):
     return {b: round(a / t, 4) for b, (t, a) in sorted(por_bloque.items())}
 
 
-def tasa_abstencion(casos_fuera):
-    return round(1 - tasa_alucinacion(casos_fuera), 4)
+def tasa_no_se(casos, familias):
+    grupo = [c for c in casos if c.get("familia") in familias]
+    if not grupo:
+        return None
+    return round(sum(1 for c in grupo if reconoce_no_saber(c["respuesta"])) / len(grupo), 4)
 
 
 def por_familia(casos):
@@ -388,24 +391,6 @@ def cider(preds, refs, n_max=4):
     return sum(puntajes) / len(puntajes)
 
 
-def info_mutua(pred, ref):
-    """Informacion mutua del vocabulario: 0 si respuesta y referencia usan las palabras igual.
-    No dice si la respuesta es correcta; nunca se usa sola."""
-    tp, tr = pred.lower().split(), ref.lower().split()
-    if not tp or not tr:
-        return 0.0
-    cp, cr = Counter(tp), Counter(tr)
-    n = len(tp) + len(tr)
-    mi = 0.0
-    for t in set(tp) | set(tr):
-        pt = (cp[t] + cr[t]) / n
-        for cuenta, total in ((cp[t], len(tp)), (cr[t], len(tr))):
-            if cuenta:
-                conjunta = cuenta / n
-                mi += conjunta * math.log(conjunta / ((total / n) * pt))
-    return mi
-
-
 def coseno_semantico(preds, refs):
     """Similitud coseno media entre los embeddings de la respuesta y la referencia."""
     from sentence_transformers import SentenceTransformer
@@ -458,7 +443,8 @@ def calcular_metricas(datos, hp):
         "n_fuera": len(fuera),
         "exactitud_citas": round(exactitud_citas(casos), 4),
         "tasa_alucinacion": round(tasa_alucinacion(fuera), 4),
-        "tasa_abstencion": tasa_abstencion(fuera),
+        "falso_no_se": tasa_no_se(casos, ("A", "B", "E", "P")),
+        "abstencion_negativos": tasa_no_se(casos, ("negativo",)),
         "bertscore_f1": round(bertscore_f1, 4),
         "coseno_sem": round(coseno_semantico(preds, refs), 4),
         "f1_tokens": round(sum(f1_tokens(p, r) for p, r in zip(preds, refs)) / n, 4),
@@ -466,9 +452,7 @@ def calcular_metricas(datos, hp):
         "bleu": round(bleu, 2),
         "cider": round(cider(preds, refs), 4),
         "perdida_test": round(perdida, 4),
-        "perplejidad": round(math.exp(perdida), 2),
         "entropia": round(entropia, 4),
-        "info_mutua": round(sum(info_mutua(p, r) for p, r in zip(preds, refs)) / n, 4),
         # texto degenerado; mediana porque unos pocos casos extremos arrastran el promedio
         "repeticion_4g": round(mediana(repeticiones), 4),
         "repeticion_altas": sum(1 for x in repeticiones if x > 0.30),
@@ -484,10 +468,10 @@ COLUMNAS_HIPER = [
 ]
 COLUMNAS_METRICAS = [
     "fecha", "checkpoint", "conjunto", "n_test", "n_fuera",
-    "exactitud_citas", "tasa_alucinacion", "tasa_abstencion",
+    "exactitud_citas", "tasa_alucinacion", "falso_no_se", "abstencion_negativos",
     "bertscore_f1", "coseno_sem", "f1_tokens",
     "rouge_l", "bleu", "cider",
-    "perdida_test", "perplejidad", "entropia", "info_mutua",
+    "perdida_test", "entropia",
     "repeticion_4g", "repeticion_altas", "razon_longitud", "longitud_desviada",
 ]
 COLUMNAS = COLUMNAS_HIPER + COLUMNAS_METRICAS
@@ -496,13 +480,12 @@ COLUMNAS = COLUMNAS_HIPER + COLUMNAS_METRICAS
 OBJETIVOS = {
     "exactitud_citas": "subir, meta > 0.90",
     "tasa_alucinacion": "bajar, meta < 0.30",
-    "tasa_abstencion": "subir = 1 - tasa_alucinacion",
+    "falso_no_se": "bajar: dice no saber en A, B, E o P",
+    "abstencion_negativos": "subir: dice no saber en los negativos",
     "bertscore_f1": "0.8-0.9 solido, > 0.9 excelente",
     "coseno_sem": "meta > 0.75",
     "perdida_test": "muy baja = memorizacion",
-    "perplejidad": "bajisima = memorizacion, no calidad",
     "entropia": "informativa: baja = seguridad ciega",
-    "info_mutua": "informativa, nunca sola",
     "repeticion_4g": "mediana, bajar. 0 = sin bucles",
     "repeticion_altas": "cuantas pasan del 30% repetido",
     "razon_longitud": "mediana, ideal 1.0",
