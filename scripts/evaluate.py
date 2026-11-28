@@ -270,7 +270,9 @@ def indice_citas():
         indice |= citas(ruta.read_text(encoding="utf-8"))
     with open(RAIZ / "data/dataset/dataset_alpaca.json", encoding="utf-8") as f:
         for par in json.load(f):
-            indice |= citas(par["output"])
+            # los negativos nombran normas falsas: meterlas haria pasar por real una cita inventada
+            if par["familia"] != "negativo":
+                indice |= citas(par["output"])
     return indice
 
 
