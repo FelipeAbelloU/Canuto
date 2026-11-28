@@ -263,6 +263,22 @@ def exactitud_citas(casos):
     return (aciertos / con_cita) if con_cita else 0.0
 
 
+def indice_citas():
+    """Citas que aparecen en algun documento del corpus o en alguna respuesta del dataset."""
+    indice = set()
+    for ruta in (RAIZ / "data/extracted").rglob("*.md"):
+        indice |= citas(ruta.read_text(encoding="utf-8"))
+    with open(RAIZ / "data/dataset/dataset_alpaca.json", encoding="utf-8") as f:
+        for par in json.load(f):
+            indice |= citas(par["output"])
+    return indice
+
+
+def citas_inventadas(respuestas, indice):
+    """Por cada respuesta que cita alguna norma, las citas que no estan en el indice."""
+    return [citas(r) - indice for r in respuestas if citas(r)]
+
+
 def reconoce_no_saber(texto):
     t = texto.lower()
     return any(f in t for f in FRASES_NO_SE)
@@ -423,6 +439,12 @@ def calcular_metricas(datos, hp):
     entropia = sum(c["entropia"] for c in casos) / n
 
     fuera = datos["fuera_dominio"]
+    # entran tambien las fuera de dominio: ahi es donde mas se inventan normas
+    inventadas = citas_inventadas(preds + [c["respuesta"] for c in fuera], indice_citas())
+    ejemplos = sorted({cita for grupo in inventadas for cita in grupo}, key=lambda c: (c[1], int(c[0])))
+    if ejemplos:
+        print(f"Citas que no estan en el corpus ({len(ejemplos)}): "
+              + ", ".join(f"{n} de {a}" for n, a in ejemplos[:20]))
     repeticiones = [repeticion_ngramas(p) for p in preds]
     razones = [razon_longitud(p, r) for p, r in zip(preds, refs)]
 
@@ -442,6 +464,7 @@ def calcular_metricas(datos, hp):
         "n_test": n,
         "n_fuera": len(fuera),
         "exactitud_citas": round(exactitud_citas(casos), 4),
+        "citas_inexistentes": round(sum(1 for g in inventadas if g) / len(inventadas), 4) if inventadas else 0.0,
         "tasa_alucinacion": round(tasa_alucinacion(fuera), 4),
         "falso_no_se": tasa_no_se(casos, ("A", "B", "E", "P")),
         "abstencion_negativos": tasa_no_se(casos, ("negativo",)),
@@ -468,7 +491,7 @@ COLUMNAS_HIPER = [
 ]
 COLUMNAS_METRICAS = [
     "fecha", "checkpoint", "conjunto", "n_test", "n_fuera",
-    "exactitud_citas", "tasa_alucinacion", "falso_no_se", "abstencion_negativos",
+    "exactitud_citas", "citas_inexistentes", "tasa_alucinacion", "falso_no_se", "abstencion_negativos",
     "bertscore_f1", "coseno_sem", "f1_tokens",
     "rouge_l", "bleu", "cider",
     "perdida_test", "entropia",
@@ -479,6 +502,7 @@ COLUMNAS = COLUMNAS_HIPER + COLUMNAS_METRICAS
 # Valor al que apunta cada metrica, para leer los resultados de un vistazo.
 OBJETIVOS = {
     "exactitud_citas": "subir, meta > 0.90",
+    "citas_inexistentes": "bajar, ideal 0: de las que citan, cuantas inventan una norma",
     "tasa_alucinacion": "bajar, meta < 0.30",
     "falso_no_se": "bajar: dice no saber en A, B, E o P",
     "abstencion_negativos": "subir: dice no saber en los negativos",
