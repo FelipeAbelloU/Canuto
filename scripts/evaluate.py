@@ -324,12 +324,20 @@ def por_familia(casos):
         if not grupo:
             continue
         no_sabe = sum(1 for c in grupo if reconoce_no_saber(c["respuesta"]))
+        f1 = sum(f1_tokens(cuerpo(c["respuesta"]), cuerpo(c["referencia"])) for c in grupo)
         resultado[familia] = {
             "n": len(grupo),
             "exactitud_citas": None if familia in ("negativo", "amable") else round(exactitud_citas(grupo), 4),
+            "f1_contenido": round(f1 / len(grupo), 4),
             "dice_no_saber": round(no_sabe / len(grupo), 4),
         }
     return resultado
+
+
+def cuerpo(texto):
+    """Lo que va despues de la cita: la cita ya la mide exactitud_citas."""
+    # el prefijo es igual en todas: con el, una respuesta equivocada ya saca F1 ~0.36
+    return texto.split("se establece:", 1)[-1]
 
 
 def repeticion_ngramas(texto, n=4):
@@ -426,18 +434,22 @@ def calcular_metricas(datos, hp):
     preds = [c["respuesta"] for c in casos]
     refs = [c["referencia"] for c in casos]
     n = len(casos)
+    # negativos y amables son plantillas casi fijas: inflan la similitud
+    normativa = [c for c in casos if c.get("familia") in ("A", "B", "E", "P")]
+    preds_norma = [cuerpo(c["respuesta"]) for c in normativa]
+    refs_norma = [cuerpo(c["referencia"]) for c in normativa]
 
     print("\nMidiendo...")
     from bert_score import score as bert_score
-    _, _, f1 = bert_score(preds, refs, lang="es", rescale_with_baseline=False, device="cpu")
+    _, _, f1 = bert_score(preds_norma, refs_norma, lang="es", rescale_with_baseline=False, device="cpu")
     bertscore_f1 = float(f1.mean())
 
     from rouge_score import rouge_scorer
     scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=False)
-    rouge_l = sum(scorer.score(r, p)["rougeL"].fmeasure for r, p in zip(refs, preds)) / n
+    rouge_l = sum(scorer.score(r, p)["rougeL"].fmeasure for r, p in zip(refs_norma, preds_norma)) / len(normativa)
 
     import sacrebleu
-    bleu = sacrebleu.corpus_bleu(preds, [refs]).score
+    bleu = sacrebleu.corpus_bleu(preds_norma, [refs_norma]).score
 
     perdida = sum(c["perdida"] for c in casos) / n
     entropia = sum(c["entropia"] for c in casos) / n
@@ -468,17 +480,17 @@ def calcular_metricas(datos, hp):
         "n_test": n,
         "n_fuera": len(fuera),
         # los negativos citan la norma falsa de la pregunta: no son aciertos
-        "exactitud_citas": round(exactitud_citas([c for c in casos if c.get("familia") in ("A", "B", "E", "P")]), 4),
+        "exactitud_citas": round(exactitud_citas(normativa), 4),
         "citas_inexistentes": round(sum(1 for g in inventadas if g) / len(inventadas), 4) if inventadas else 0.0,
         "tasa_alucinacion": round(tasa_alucinacion(fuera), 4),
         "falso_no_se": tasa_no_se(casos, ("A", "B", "E", "P")),
         "abstencion_negativos": tasa_no_se(casos, ("negativo",)),
         "bertscore_f1": round(bertscore_f1, 4),
-        "coseno_sem": round(coseno_semantico(preds, refs), 4),
-        "f1_tokens": round(sum(f1_tokens(p, r) for p, r in zip(preds, refs)) / n, 4),
+        "coseno_sem": round(coseno_semantico(preds_norma, refs_norma), 4),
+        "f1_tokens": round(sum(f1_tokens(p, r) for p, r in zip(preds_norma, refs_norma)) / len(normativa), 4),
         "rouge_l": round(rouge_l, 4),
         "bleu": round(bleu, 2),
-        "cider": round(cider(preds, refs), 4),
+        "cider": round(cider(preds_norma, refs_norma), 4),
         "perdida_test": round(perdida, 4),
         "entropia": round(entropia, 4),
         # texto degenerado; mediana porque unos pocos casos extremos arrastran el promedio
@@ -511,8 +523,9 @@ OBJETIVOS = {
     "tasa_alucinacion": "bajar, meta < 0.30",
     "falso_no_se": "bajar: dice no saber en A, B, E o P",
     "abstencion_negativos": "subir: dice no saber en los negativos",
-    "bertscore_f1": "0.8-0.9 solido, > 0.9 excelente",
-    "coseno_sem": "meta > 0.75",
+    "bertscore_f1": "solo A, B, E y P, sin la cita; sin reescalar casi todo cae en 0.8-0.9",
+    "coseno_sem": "solo A, B, E y P, sin la cita",
+    "f1_tokens": "solo A, B, E y P, sin la cita; una respuesta equivocada saca ~0.2",
     "perdida_test": "muy baja = memorizacion",
     "entropia": "informativa: baja = seguridad ciega",
     "repeticion_4g": "mediana, bajar. 0 = sin bucles",
@@ -607,7 +620,7 @@ def main():
     print(f"\n=== Por familia en {args.conjunto} (dice_no_saber: alto en negativos, bajo en el resto) ===")
     for familia, valores in resultados["por_familia"].items():
         print(f"  {familia:<10} n={valores['n']:<4} exactitud_citas={valores['exactitud_citas']}"
-              f"  dice_no_saber={valores['dice_no_saber']}")
+              f"  f1_contenido={valores['f1_contenido']}  dice_no_saber={valores['dice_no_saber']}")
 
     print("\n=== Linea para el Excel (pegar en una fila) ===")
     print("\t".join(COLUMNAS))
