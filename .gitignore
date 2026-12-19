@@ -67,3 +67,6 @@ desktop.ini
 # Scripts y volcados de trabajo local
 barrido.sh
 cookies.txt
+
+# Excel de corridas: registro personal de Felipe, no va al repo
+data/bitacora.xlsx
