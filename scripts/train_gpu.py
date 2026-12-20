@@ -23,10 +23,10 @@ from src.config_loader import load_config
 
 # Hiperparametros de la corrida: editar a mano antes de entrenar.
 DATASET = "v3"            # version del dataset: prefijo de la carpeta (v3t1, v3t2, ...)
-NUM_PRUEBA = 7              # numero de prueba dentro de ese dataset
+NUM_PRUEBA = 8              # numero de prueba dentro de ese dataset
 EPOCAS = 7                # 4, 6, 8                     Final: 7
 LEARNING_RATE = 2e-4      # 1e-4, 2e-4, 3e-4            Final: 2e-4
-LORA_RANK = 32            # 8, 16, 32  (alpha = rank * 2, se deriva solo)
+LORA_RANK = 8             # 8, 16, 32  (alpha = rank * 2, se deriva solo)
 WEIGHT_DECAY = 0.01       # 0.01, 0.05, 0.1   
 LORA_DROPOUT = 0.05       # 0.0, 0.05, 0.1    
 WARMUP_RATIO = 0.1        # 0.03, 0.1, 0.2    (5-10% de los pasos es lo usual)
