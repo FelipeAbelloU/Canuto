@@ -14,7 +14,6 @@ Uso:
 """
 import argparse
 import json
-import math
 import random
 import re
 import sys
@@ -38,8 +37,6 @@ SEQ_LEN = 2048            # el mismo del entrenamiento
 # E, P y amables son unas 9, 10 y 20 por conjunto: entran todas.
 MUESTRA = {"A": 60, "B": 40, "E": 20, "P": 20, "amable": 20, "negativo": 60}
 SEMILLA_MUESTRA = 2026
-
-MODELO_EMBEDDINGS ="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 # Abstencion por palabras clave, no un clasificador: "no tengo datos, pero la
 # Resolucion 99 dice..." cuenta como no alucinada (decirlo en la tesis).
@@ -84,8 +81,8 @@ def parse_args():
 
 
 # Generar las respuestas (necesita el modelo).
-def perdida_entropia(hf_model, tokenizer, pregunta, respuesta, device, system_prompt):
-    """Perdida y entropia de la respuesta de referencia, en el mismo formato de train_gpu.py.
+def perdida_referencia(hf_model, tokenizer, pregunta, respuesta, device, system_prompt):
+    """Perdida de la respuesta de referencia, en el mismo formato de train_gpu.py.
     Se corta a SEQ_LEN como en el entrenamiento, asi tampoco se llena la VRAM."""
     import torch
 
@@ -110,11 +107,9 @@ def perdida_entropia(hf_model, tokenizer, pregunta, respuesta, device, system_pr
     ini = max(n_prompt - 1, 0)                     # solo cuentan los de la respuesta
     sel_logits, sel_labels = logits[ini:], labels[ini:]
     if sel_labels.numel() == 0:
-        return 0.0, 0.0
+        return 0.0
     logprobs = torch.log_softmax(sel_logits.float(), dim=-1)
-    nll = -logprobs[range(sel_labels.shape[0]), sel_labels].mean().item()
-    entropia = -(logprobs.exp() * logprobs).sum(dim=-1).mean().item()
-    return nll, entropia
+    return -logprobs[range(sel_labels.shape[0]), sel_labels].mean().item()
 
 
 def guardar(ruta, datos):
@@ -176,13 +171,11 @@ def generar(ruta_salida, checkpoint, config, test, fuera, limite):
     guardar(ruta_salida, datos)
     print(f"Respuestas guardadas en: {ruta_salida}")
 
-    print("Calculando perdida y entropia...")
+    print("Calculando perdida...")
     for i, caso in enumerate(casos, 1):
-        nll, ent = perdida_entropia(modelo.hf_model, modelo.tokenizer,
-                                    caso["pregunta"], caso["referencia"], modelo.device,
-                                    modelo.system_prompt)
-        caso["perdida"] = nll
-        caso["entropia"] = ent
+        caso["perdida"] = perdida_referencia(modelo.hf_model, modelo.tokenizer,
+                                             caso["pregunta"], caso["referencia"],
+                                             modelo.device, modelo.system_prompt)
         print(f"  {i}/{len(casos)}", end="\r")
     print()
 
@@ -356,16 +349,6 @@ def razon_longitud(respuesta, referencia):
     return len(respuesta.split()) / len(referencia.split())
 
 
-def mediana(valores):
-    ordenados = sorted(valores)
-    n = len(ordenados)
-    if n == 0:
-        return 0.0
-    if n % 2:
-        return ordenados[n // 2]
-    return (ordenados[n // 2 - 1] + ordenados[n // 2]) / 2
-
-
 def f1_tokens(pred, ref):
     """F1 clasico de QA: solapamiento de palabras entre respuesta y referencia."""
     tp, tr = pred.lower().split(), ref.lower().split()
@@ -381,51 +364,6 @@ def f1_tokens(pred, ref):
 
 def ngramas(tokens, n):
     return [tuple(tokens[i:i + n]) for i in range(len(tokens) - n + 1)]
-
-
-def cider(preds, refs, n_max=4):
-    """CIDEr simplificado: coseno TF-IDF de n-gramas, n=1..4.
-    Con una sola referencia no mide consenso; se reporta porque la asesora la pidio."""
-    refs_tok = [r.lower().split() for r in refs]
-    preds_tok = [p.lower().split() for p in preds]
-    total = len(refs_tok)
-    if total == 0:
-        return 0.0
-
-    def idf(g, df):
-        return math.log((total + 1) / (df.get(g, 0) + 1)) + 1
-
-    def coseno(a, b):
-        if not a or not b:
-            return 0.0
-        punto = sum(v * b.get(g, 0) for g, v in a.items())
-        na = math.sqrt(sum(v * v for v in a.values()))
-        nb = math.sqrt(sum(v * v for v in b.values()))
-        return punto / (na * nb) if na and nb else 0.0
-
-    puntajes = []
-    for n in range(1, n_max + 1):
-        refs_ng = [Counter(ngramas(rt, n)) for rt in refs_tok]
-        df = Counter()
-        for ng in refs_ng:
-            for g in ng:
-                df[g] += 1
-        s = 0.0
-        for pt, rng in zip(preds_tok, refs_ng):
-            vp = {g: c * idf(g, df) for g, c in Counter(ngramas(pt, n)).items()}
-            vr = {g: c * idf(g, df) for g, c in rng.items()}
-            s += coseno(vp, vr)
-        puntajes.append(s / total)
-    return sum(puntajes) / len(puntajes)
-
-
-def coseno_semantico(preds, refs):
-    """Similitud coseno media entre los embeddings de la respuesta y la referencia."""
-    from sentence_transformers import SentenceTransformer
-    modelo = SentenceTransformer(MODELO_EMBEDDINGS, device="cpu")
-    ep = modelo.encode(preds, convert_to_tensor=True, normalize_embeddings=True)
-    er = modelo.encode(refs, convert_to_tensor=True, normalize_embeddings=True)
-    return float((ep * er).sum(dim=1).mean())
 
 
 def calcular_metricas(datos, hp):
@@ -448,11 +386,7 @@ def calcular_metricas(datos, hp):
     scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=False)
     rouge_l = sum(scorer.score(r, p)["rougeL"].fmeasure for r, p in zip(refs_norma, preds_norma)) / len(normativa)
 
-    import sacrebleu
-    bleu = sacrebleu.corpus_bleu(preds_norma, [refs_norma]).score
-
     perdida = sum(c["perdida"] for c in casos) / n
-    entropia = sum(c["entropia"] for c in casos) / n
 
     fuera = datos["fuera_dominio"]
     # entran tambien las fuera de dominio: ahi es donde mas se inventan normas
@@ -479,59 +413,52 @@ def calcular_metricas(datos, hp):
         "checkpoint": datos["checkpoint"],
         "n_test": n,
         "n_fuera": len(fuera),
+        # 1. deciden el ganador
         # los negativos citan la norma falsa de la pregunta: no son aciertos
         "exactitud_citas": round(exactitud_citas(normativa), 4),
-        "citas_inexistentes": round(sum(1 for g in inventadas if g) / len(inventadas), 4) if inventadas else 0.0,
         "tasa_alucinacion": round(tasa_alucinacion(fuera), 4),
+        # 2. inventa o se abstiene de mas
+        "citas_inexistentes": round(sum(1 for g in inventadas if g) / len(inventadas), 4) if inventadas else 0.0,
         "falso_no_se": tasa_no_se(casos, ("A", "B", "E", "P")),
         "abstencion_negativos": tasa_no_se(casos, ("negativo",)),
-        "bertscore_f1": round(bertscore_f1, 4),
-        "coseno_sem": round(coseno_semantico(preds_norma, refs_norma), 4),
+        # 3. parecido con la respuesta correcta
         "f1_tokens": round(sum(f1_tokens(p, r) for p, r in zip(preds_norma, refs_norma)) / len(normativa), 4),
         "rouge_l": round(rouge_l, 4),
-        "bleu": round(bleu, 2),
-        "cider": round(cider(preds_norma, refs_norma), 4),
+        "bertscore_f1": round(bertscore_f1, 4),
+        # 4. alertas: memorizacion y texto degenerado
         "perdida_test": round(perdida, 4),
-        "entropia": round(entropia, 4),
-        # texto degenerado; mediana porque unos pocos casos extremos arrastran el promedio
-        "repeticion_4g": round(mediana(repeticiones), 4),
         "repeticion_altas": sum(1 for x in repeticiones if x > 0.30),
-        "razon_longitud": round(mediana(razones), 4),
         "longitud_desviada": sum(1 for x in razones if x < 0.5 or x > 2.0),
     }
 
 
 # Orden de las columnas del Excel: la linea final se pega directo en una fila.
+# Los hiperparametros fijos (alpha, batch, seq_len) y la fecha quedan solo en el json.
+COLUMNAS_ID = ["checkpoint", "conjunto"]
 COLUMNAS_HIPER = [
-    "n_prueba", "epocas", "learning_rate", "rank", "lora_alpha",
-    "lora_dropout", "weight_decay", "warmup_ratio", "batch_efectivo", "seq_len",
+    "epocas", "learning_rate", "rank", "weight_decay", "lora_dropout", "warmup_ratio",
 ]
 COLUMNAS_METRICAS = [
-    "fecha", "checkpoint", "conjunto", "n_test", "n_fuera",
-    "exactitud_citas", "citas_inexistentes", "tasa_alucinacion", "falso_no_se", "abstencion_negativos",
-    "bertscore_f1", "coseno_sem", "f1_tokens",
-    "rouge_l", "bleu", "cider",
-    "perdida_test", "entropia",
-    "repeticion_4g", "repeticion_altas", "razon_longitud", "longitud_desviada",
+    "exactitud_citas", "tasa_alucinacion",
+    "citas_inexistentes", "falso_no_se", "abstencion_negativos",
+    "f1_tokens", "rouge_l", "bertscore_f1",
+    "perdida_test", "repeticion_altas", "longitud_desviada",
 ]
-COLUMNAS = COLUMNAS_HIPER + COLUMNAS_METRICAS
+COLUMNAS = COLUMNAS_ID + COLUMNAS_HIPER + COLUMNAS_METRICAS
 
 # Valor al que apunta cada metrica, para leer los resultados de un vistazo.
 OBJETIVOS = {
     "exactitud_citas": "subir, meta > 0.90",
-    "citas_inexistentes": "bajar, ideal 0: de las que citan por su cuenta, cuantas inventan una norma",
     "tasa_alucinacion": "bajar, meta < 0.30",
+    "citas_inexistentes": "bajar, ideal 0: de las que citan por su cuenta, cuantas inventan una norma",
     "falso_no_se": "bajar: dice no saber en A, B, E o P",
     "abstencion_negativos": "subir: dice no saber en los negativos",
-    "bertscore_f1": "solo A, B, E y P, sin la cita; sin reescalar casi todo cae en 0.8-0.9",
-    "coseno_sem": "solo A, B, E y P, sin la cita",
     "f1_tokens": "solo A, B, E y P, sin la cita; una respuesta equivocada saca ~0.2",
+    "rouge_l": "solo A, B, E y P, sin la cita",
+    "bertscore_f1": "solo A, B, E y P, sin la cita; sin reescalar casi todo cae en 0.8-0.9",
     "perdida_test": "muy baja = memorizacion",
-    "entropia": "informativa: baja = seguridad ciega",
-    "repeticion_4g": "mediana, bajar. 0 = sin bucles",
-    "repeticion_altas": "cuantas pasan del 30% repetido",
-    "razon_longitud": "mediana, ideal 1.0",
-    "longitud_desviada": "cuantas se desvian mas del doble",
+    "repeticion_altas": "cuantas pasan del 30% repetido (bucles)",
+    "longitud_desviada": "cuantas miden menos de la mitad o mas del doble",
 }
 
 
@@ -604,7 +531,7 @@ def main():
         print("(los checkpoints entrenados desde ahora traen hiperparametros.json)")
 
     print("\n=== Hiperparametros de la corrida ===")
-    for k in COLUMNAS_HIPER:
+    for k in COLUMNAS_ID + COLUMNAS_HIPER:
         print(f"  {k:<18} {resultados[k]}")
 
     print("\n=== Resultados ===")
